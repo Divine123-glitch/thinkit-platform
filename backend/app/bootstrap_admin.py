@@ -1,10 +1,10 @@
-"""Create the first production administrator after initializing the database."""
+"""Initialize the production database: tables, first administrator, demo content."""
 from sqlalchemy import select
 
 from app.config import settings
 from app.database import SessionLocal, initialize_database
 from app.models import Admin
-from app.security import PasswordManager
+from app.services import BootstrapService
 
 
 def main() -> None:
@@ -14,20 +14,15 @@ def main() -> None:
 
     initialize_database()
     with SessionLocal() as db:
-        if db.scalar(select(Admin.id).limit(1)):
-            raise RuntimeError("An administrator already exists; refusing to replace credentials")
-        import secrets
-
-        salt = secrets.token_bytes(32)
-        db.add(
-            Admin(
-                username=username,
-                password_salt=salt.hex(),
-                password_hash=PasswordManager.hash(password, salt).hex(),
-            )
-        )
-        db.commit()
-    print(f"Created administrator {username!r}")
+        had_admin = db.scalar(select(Admin.id).limit(1)) is not None
+        # seed() creates the administrator only when the table is empty (existing
+        # credentials are never replaced) and inserts the demo courses and content
+        # the public pages expect when those tables are empty. Safe to re-run.
+        BootstrapService.seed(db)
+        if db.scalar(select(Admin.id).limit(1)) is None:
+            raise RuntimeError("No administrator exists after seeding")
+        state = "already existed" if had_admin else "created"
+        print(f"Database initialized; administrator {state}; demo content seeded")
 
 
 if __name__ == "__main__":

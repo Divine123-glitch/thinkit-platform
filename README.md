@@ -201,7 +201,7 @@ The repository is a monorepo with a Vite frontend and FastAPI backend. Deploy th
 | `DATABASE_URL` | Managed PostgreSQL connection URL (`postgresql://` and `postgres://` URLs are normalized to the psycopg driver) |
 | `APP_SECRET_KEY` | Unique random value with at least 32 characters |
 | `COOKIE_SECURE` | `true` |
-| `FRONTEND_ORIGINS` | Comma-separated exact browser origins allowed to call the API, with no trailing slash |
+| `FRONTEND_ORIGINS` | Comma-separated exact browser origins allowed to call the API directly, with no trailing slash; optional when requests arrive through the frontend's `/api` proxy |
 | `S3_BUCKET` | Bucket name for uploaded media |
 | `S3_REGION` | Bucket region; defaults to `us-east-1` |
 | `S3_ENDPOINT_URL` | S3-compatible endpoint; omit for AWS S3 |
@@ -211,14 +211,14 @@ The repository is a monorepo with a Vite frontend and FastAPI backend. Deploy th
 
 Use the storage provider’s public-read/CDN URL for `S3_PUBLIC_BASE_URL`; uploaded image URLs are returned directly to the browser. Do not put credentials in the repository or in frontend variables.
 
-After the backend is deployed, create its initial schema and administrator once from a trusted local terminal. Install `backend/requirements.txt`, set `DATABASE_URL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD` in that terminal, then run `python -m app.bootstrap_admin` from the `backend` directory. This one-time command creates the tables and first admin; it refuses to replace an existing admin. Production function startup does not create tables or add local demo records.
+After the backend is deployed, run the bootstrap once from a trusted local terminal. Install `backend/requirements.txt`, set the same production variables you configured on the server (`APP_ENV`, `DATABASE_URL`, `APP_SECRET_KEY`, `S3_*`) plus `ADMIN_USERNAME` and `ADMIN_PASSWORD` in that terminal, then run `python -m app.bootstrap_admin` from the `backend` directory. This command creates the tables, the first administrator, and the demo course/content records the public pages expect. It is safe to re-run and never replaces an existing administrator. Production function startup does not create tables or add records.
 
 ### 2. Create the frontend project
 
 - Import the same repository again as a second Vercel project and set **Root Directory** to `frontend`.
 - Use the Vite preset, build command `npm run build`, and output directory `dist`.
-- Set `VITE_API_BASE_URL` to the backend deployment origin, for example `https://api.example.com` (no trailing slash). It is embedded at build time, so configure it for each Vercel environment and redeploy after changing it.
-- Add the exact frontend origin to the backend's `FRONTEND_ORIGINS`. Prefer custom domains on the same site, such as `www.example.com` and `api.example.com`, so the secure admin session cookie works consistently.
+- Leave `VITE_API_BASE_URL` unset. The rewrites in `frontend/vercel.json` forward `/api/*` to the backend origin (update the destination URL to match your backend deployment), so every browser request stays same-origin and the `SameSite=Strict` admin session cookie works. Set `VITE_API_BASE_URL` only if you later move both apps to custom domains on the same site, such as `www.example.com` and `api.example.com`; two different hosting domains (for example `*.vercel.app` and `*.onrender.com`) are separate browser sites, so a cross-origin setup would break the admin session.
+- `FRONTEND_ORIGINS` on the backend is optional in this proxy setup; set it to the exact frontend origin (no trailing slash) only if you need to call the API directly from another origin.
 
 The frontend includes an SPA fallback for direct navigation and refreshes on routes such as `/courses` and `/admin`. Local development keeps using Vite's existing API proxy when `VITE_API_BASE_URL` is unset.
 
@@ -228,6 +228,18 @@ The frontend includes an SPA fallback for direct navigation and refreshes on rou
 - Open the frontend on `/`, `/courses`, and `/admin`, including direct refreshes.
 - Sign in, create or update content, and upload an image; verify that its returned media URL is publicly reachable.
 - Check the Vercel function logs and database/storage provider logs if any check fails.
+
+### Alternative: backend on a separate free host (Render)
+
+The backend is stateless (PostgreSQL + S3), so it can run on any Python host instead of Vercel. [Render](https://render.com) offers a free web service with no credit card and no Docker:
+
+- Create a Web Service from this repository with **Root Directory** `backend`, Python 3 runtime, and the **Free** instance type.
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Health check path: `/api/health`
+- Configure the same Production environment variables as above (`APP_ENV`, `DATABASE_URL`, `APP_SECRET_KEY`, `COOKIE_SECURE`, `S3_*`; `FRONTEND_ORIGINS` is optional with the proxy).
+- Point the rewrite destination in `frontend/vercel.json` at the Render URL (for example `https://thinkit-api.onrender.com/api/:path*`) and leave `VITE_API_BASE_URL` unset, then redeploy the frontend.
+- Free instances sleep after 15 minutes without traffic; the first request then takes about a minute to wake them.
 
 Vercel deployments are stateless: production requires managed PostgreSQL and S3-compatible object storage. The existing SQLite database and `backend/uploads/` are local-development storage only. This setup removes Docker as a requirement, but it does not by itself constitute a production security approval.
 
@@ -255,7 +267,7 @@ thinkit-platform/
     │   ├── style.css        # Public site styling
     │   └── admin.css        # Admin styling
     ├── vite.config.js       # Local API and uploads proxy
-    └── vercel.json          # SPA route fallback
+    ├── vercel.json          # /api proxy and SPA route fallback
     └── package.json
 ```
 
