@@ -1,4 +1,4 @@
-.venv/
+titi/
 __pycache__/
 *.py[cod]
 thinkit.db
