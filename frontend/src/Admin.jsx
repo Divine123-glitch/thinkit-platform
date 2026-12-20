@@ -4,7 +4,8 @@ import './admin.css';
 import ThemeToggle from './ThemeToggle';
 const modules={courses:'Academy courses',events:'Events',projects:'BuildLab projects',opportunities:'Opportunities',team:'Team profiles',campuses:'Campuses',testimonials:'Success stories',partners:'Partners',community:'Community groups',products:'Shop products'};
 const blank={slug:'',title:'',category:'',summary:'',duration:'',level:'',price:'',status:'Open',image_url:'',published:true, data:{}};
-async function api(path,options={}){const res=await fetch(path,{...options,credentials:'include',headers:{...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...(options.headers||{})}});if(!res.ok){const j=await res.json().catch(()=>({}));throw new Error(j.detail||`Request failed (${res.status})`)}return res.status===204?null:res.json()}
+const API_BASE_URL=(import.meta.env.VITE_API_BASE_URL||'').replace(/\/$/,'');
+async function api(path,options={}){const res=await fetch(`${API_BASE_URL}${path}`,{...options,credentials:'include',headers:{...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...(options.headers||{})}});if(!res.ok){const j=await res.json().catch(()=>({}));throw new Error(j.detail||`Request failed (${res.status})`)}return res.status===204?null:res.json()}
 export default function Admin(){const [user,setUser]=useState(null),[login,setLogin]=useState({username:'',password:''}),[items,setItems]=useState([]),[form,setForm]=useState(blank),[selected,setSelected]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[module,setModule]=useState('courses'),[jsonText,setJsonText]=useState('{}');
  const load=async()=>{try{const me=await api('/api/auth/me');setUser(me.username);await loadItems(module)}catch{setUser(null)}};
  const loadItems=async m=>{const result=await api(m==='courses'?'/api/admin/courses':`/api/admin/content/${m}`);setItems(result)};

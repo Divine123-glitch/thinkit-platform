@@ -15,6 +15,7 @@ A modular full-stack platform for the ThinkItTechIt technology education and ven
   - [Bash — Git Bash, WSL, Linux or macOS](#bash--git-bash-wsl-linux-or-macos)
 - [URLs and entry points](#urls-and-entry-points)
 - [Environment configuration](#environment-configuration)
+- [Deploy on Vercel without Docker](#deploy-on-vercel-without-docker)
 - [Project structure](#project-structure)
 - [Data and uploads](#data-and-uploads)
 - [Security and deployment limitations](#security-and-deployment-limitations)
@@ -184,6 +185,52 @@ Supported content types: `events`, `projects`, `opportunities`, `team`, `campuse
 
 For local use, the backend reads variables from the terminal environment. In production, configure secrets through the hosting provider’s secret-management settings, not a committed file.
 
+## Deploy on Vercel without Docker
+
+The repository is a monorepo with a Vite frontend and FastAPI backend. Deploy them as **two Vercel projects from the same Git repository**; this keeps the static frontend and Python API on Vercel without requiring Docker.
+
+### 1. Create the backend project
+
+- Import the repository into Vercel and set **Root Directory** to `backend`.
+- Use the FastAPI/Python framework preset and Python 3.12. Vercel reads `requirements.txt` and the `app.main:app` entry point from `pyproject.toml`.
+- Add these Production environment variables:
+
+| Variable | Value |
+|---|---|
+| `APP_ENV` | `production` |
+| `DATABASE_URL` | Managed PostgreSQL connection URL (`postgresql://` and `postgres://` URLs are normalized to the psycopg driver) |
+| `APP_SECRET_KEY` | Unique random value with at least 32 characters |
+| `COOKIE_SECURE` | `true` |
+| `FRONTEND_ORIGINS` | Comma-separated exact browser origins allowed to call the API, with no trailing slash |
+| `S3_BUCKET` | Bucket name for uploaded media |
+| `S3_REGION` | Bucket region; defaults to `us-east-1` |
+| `S3_ENDPOINT_URL` | S3-compatible endpoint; omit for AWS S3 |
+| `S3_ACCESS_KEY_ID` | Storage access key |
+| `S3_SECRET_ACCESS_KEY` | Storage secret key |
+| `S3_PUBLIC_BASE_URL` | Public base URL for objects, without a trailing slash |
+
+Use the storage provider’s public-read/CDN URL for `S3_PUBLIC_BASE_URL`; uploaded image URLs are returned directly to the browser. Do not put credentials in the repository or in frontend variables.
+
+After the backend is deployed, create its initial schema and administrator once from a trusted local terminal. Install `backend/requirements.txt`, set `DATABASE_URL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD` in that terminal, then run `python -m app.bootstrap_admin` from the `backend` directory. This one-time command creates the tables and first admin; it refuses to replace an existing admin. Production function startup does not create tables or add local demo records.
+
+### 2. Create the frontend project
+
+- Import the same repository again as a second Vercel project and set **Root Directory** to `frontend`.
+- Use the Vite preset, build command `npm run build`, and output directory `dist`.
+- Set `VITE_API_BASE_URL` to the backend deployment origin, for example `https://api.example.com` (no trailing slash). It is embedded at build time, so configure it for each Vercel environment and redeploy after changing it.
+- Add the exact frontend origin to the backend's `FRONTEND_ORIGINS`. Prefer custom domains on the same site, such as `www.example.com` and `api.example.com`, so the secure admin session cookie works consistently.
+
+The frontend includes an SPA fallback for direct navigation and refreshes on routes such as `/courses` and `/admin`. Local development keeps using Vite's existing API proxy when `VITE_API_BASE_URL` is unset.
+
+### 3. Verify the deployment
+
+- Open `https://<api-domain>/api/health`.
+- Open the frontend on `/`, `/courses`, and `/admin`, including direct refreshes.
+- Sign in, create or update content, and upload an image; verify that its returned media URL is publicly reachable.
+- Check the Vercel function logs and database/storage provider logs if any check fails.
+
+Vercel deployments are stateless: production requires managed PostgreSQL and S3-compatible object storage. The existing SQLite database and `backend/uploads/` are local-development storage only. This setup removes Docker as a requirement, but it does not by itself constitute a production security approval.
+
 ## Project structure
 
 ```text
@@ -199,7 +246,8 @@ thinkit-platform/
 │   │   ├── services.py      # Bootstrap, audit, course and content service classes
 │   │   └── routers/         # API route modules
 │   ├── uploads/             # Local development media uploads
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── pyproject.toml       # Vercel FastAPI entry point and Python version
 └── frontend/
     ├── src/
     │   ├── main.jsx         # Public site and route selection
@@ -207,6 +255,7 @@ thinkit-platform/
     │   ├── style.css        # Public site styling
     │   └── admin.css        # Admin styling
     ├── vite.config.js       # Local API and uploads proxy
+    └── vercel.json          # SPA route fallback
     └── package.json
 ```
 

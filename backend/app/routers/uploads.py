@@ -20,6 +20,26 @@ async def upload_image(file: UploadFile=File(...),admin: Admin=Depends(AuthServi
     if not raw.startswith(spec[0]) or (file.content_type=="image/webp" and raw[8:12]!=b"WEBP"):
         raise HTTPException(415,"The file contents do not match the selected image type")
     name=f"{uuid.uuid4().hex}{spec[1]}"
-    (settings.UPLOAD_DIR/name).write_bytes(raw)
+    if settings.S3_STORAGE_ENABLED:
+        import boto3
+
+        client = boto3.client(
+            "s3",
+            endpoint_url=settings.S3_ENDPOINT_URL,
+            region_name=settings.S3_REGION,
+            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
+        )
+        client.put_object(
+            Bucket=settings.S3_BUCKET,
+            Key=name,
+            Body=raw,
+            ContentType=file.content_type,
+            CacheControl="public, max-age=31536000, immutable",
+        )
+        url=f"{settings.S3_PUBLIC_BASE_URL}/{name}"
+    else:
+        (settings.UPLOAD_DIR/name).write_bytes(raw)
+        url=f"/uploads/{name}"
     AuditService.record(db,admin,"image_uploaded",name)
-    return {"url":f"/uploads/{name}"}
+    return {"url":url}

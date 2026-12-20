@@ -12,15 +12,16 @@ from app.services import BootstrapService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    initialize_database()
-    with SessionLocal() as db:
-        BootstrapService.seed(db)
+    if settings.ENVIRONMENT != "production":
+        initialize_database()
+        with SessionLocal() as db:
+            BootstrapService.seed(db)
     yield
 
 app=FastAPI(title="ThinkItTechIt API",version=settings.APP_VERSION,lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173","http://127.0.0.1:5173"],
+    allow_origins=list(settings.FRONTEND_ORIGINS),
     allow_methods=["GET","POST","PUT","DELETE"],
     allow_headers=["Content-Type"],
     allow_credentials=True,
